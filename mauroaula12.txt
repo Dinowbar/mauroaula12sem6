@@ -1,0 +1,177 @@
+import 'package:flutter/material.dart';
+import 'dart:async';
+import 'package:path/path.dart';
+import 'package:sqflite/sqflite.dart';
+
+void main() {
+  runApp(const MainApp());
+}
+
+class MainApp extends StatefulWidget {
+  const MainApp({super.key});
+
+  @override
+  State<MainApp> createState() => _MainAppState();
+}
+
+class _MainAppState extends State<MainApp> {
+  late var database;
+  List<Map> tasks = [];
+  int _taskId = 1;
+
+  @override
+  void initState() {
+    super.initState();
+    _iniciaDB();
+  }
+
+  // Inicia o banco de dados
+  void _iniciaDB() async {
+    WidgetsFlutterBinding.ensureInitialized();
+    database = await openDatabase(
+      join(await getDatabasesPath(), 'tasks.db'),
+      onCreate: (db, version) {
+        return db.execute(
+          'CREATE TABLE tasks(id INTEGER PRIMARY KEY, title TEXT, description TEXT, dueDate TEXT, isDone INTEGER)',
+        );
+      },
+      version: 1,
+    );
+
+    _loadTasks();
+  }
+
+  // Carrega as tarefas do banco de dados
+  void _loadTasks() async {
+    final db = await database;
+    List<Map> taskList = await db.query('tasks');
+    setState(() {
+      tasks = taskList;
+    });
+  }
+
+  // Insere uma nova tarefa
+  void _addTask(String title, String description, String dueDate) async {
+    final db = await database;
+    await db.insert(
+      'tasks',
+      {
+        'title': title,
+        'description': description,
+        'dueDate': dueDate,
+        'isDone': 0
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    _loadTasks();
+  }
+
+  // Atualiza o status de uma tarefa (marcar como feita)
+  void _toggleTaskStatus(int taskId, bool isDone) async {
+    final db = await database;
+    await db.update(
+      'tasks',
+      {'isDone': isDone ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [taskId],
+    );
+    _loadTasks();
+  }
+
+  // Exclui uma tarefa
+  void _deleteTask(int taskId) async {
+    final db = await database;
+    await db.delete(
+      'tasks',
+      where: 'id = ?',
+      whereArgs: [taskId],
+    );
+    _loadTasks();
+  }
+
+  // Exibe as tarefas de uma data específica
+  void _viewTasksByDate(String date) async {
+    final db = await database;
+    List<Map> taskList =
+        await db.query('tasks', where: 'dueDate = ?', whereArgs: [date]);
+    setState(() {
+      tasks = taskList;
+    });
+  }
+
+  // Exibe todas as tarefas
+  void _viewAllTasks() async {
+    _loadTasks();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      home: Scaffold(
+        appBar: AppBar(
+          title: const Text('Lista de Tarefas'),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.date_range),
+              onPressed: () async {
+                DateTime? pickedDate = await showDatePicker(
+                  context: context,
+                  initialDate: DateTime.now(),
+                  firstDate: DateTime(2000),
+                  lastDate: DateTime(2101),
+                );
+                if (pickedDate != null) {
+                  _viewTasksByDate(pickedDate.toString().split(' ')[0]);
+                }
+              },
+            ),
+            IconButton(
+              icon: const Icon(Icons.clear),
+              onPressed: _viewAllTasks,
+            ),
+          ],
+        ),
+        body: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Expanded(
+                child: ListView.builder(
+                  itemCount: tasks.length,
+                  itemBuilder: (context, index) {
+                    var task = tasks[index];
+                    return ListTile(
+                      title: Text(task['title']),
+                      subtitle:
+                          Text('${task['description']} - ${task['dueDate']}'),
+                      trailing: Checkbox(
+                        value: task['isDone'] == 1,
+                        onChanged: (value) {
+                          _toggleTaskStatus(task['id'], value!);
+                        },
+                      ),
+                      onLongPress: () {
+                        _deleteTask(task['id']);
+                      },
+                    );
+                  },
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(8.0),
+                child: ElevatedButton(
+                  onPressed: () {
+                    // Example: Adding a task
+                    _addTask('Tarefa ${_taskId++}', 'Descrição da tarefa',
+                        DateTime.now().toString());
+                  },
+                  child: const Text('Adicionar Tarefa'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
